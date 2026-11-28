@@ -951,6 +951,8 @@ def prepare_attempt_workspace(
         return shutil.copy2(src, dst, *args, **kwargs)
 
     # Fallback to copytree (e.g. for mock test workspaces without .git)
+    if any(path.is_symlink() for path in base_repo.rglob("*")):
+        raise RuntimeError("Fallback workspace contains a symbolic link")
     shutil.copytree(base_repo, attempt_dir, symlinks=False, dirs_exist_ok=True, copy_function=_safe_copy2)
     return attempt_dir
 
@@ -1165,6 +1167,8 @@ def _copy_build_context(
                 continue
 
             if source.is_symlink():
+                if not source.resolve().is_relative_to(root):
+                    raise RuntimeError("Build context contains an external symbolic link")
                 ignored.append(name)
                 continue
 

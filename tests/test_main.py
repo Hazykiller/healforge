@@ -1,3 +1,4 @@
+from dataclasses import replace
 from fastapi.testclient import TestClient
 
 import app.main as main
@@ -288,6 +289,7 @@ def test_verify_internal_failure_is_server_error(monkeypatch):
 
 
 def test_health_reports_ai_status_without_calling_model(monkeypatch):
+    monkeypatch.setattr(main, "settings", replace(main.settings, ai_provider="gemini", gemini_api_key="unit-test"))
     client = TestClient(main.app)
     main.record_ai_success()
     res = client.get("/api/health")
@@ -298,6 +300,7 @@ def test_health_reports_ai_status_without_calling_model(monkeypatch):
 
 
 def test_analyze_handles_quota_exhausted_error(monkeypatch):
+    monkeypatch.setattr(main, "settings", replace(main.settings, ai_provider="gemini", gemini_api_key="unit-test"))
     import time
     from app.ai import AIQuotaExhaustedError
 

@@ -28,7 +28,7 @@ def _sanitize(content: str) -> str:
         (r"(?i)(github_pat_[A-Za-z0-9_\-]+)", "[REDACTED_GITHUB_TOKEN]"),
         (r"(?i)(ghp_[A-Za-z0-9]+)", "[REDACTED_GITHUB_TOKEN]"),
         (r"(?i)(sk-or-v1-[A-Za-z0-9_\-]+)", "[REDACTED_OPENROUTER_KEY]"),
-        (r"(?i)(-----BEGIN [^-]+ PRIVATE KEY-----).*?(-----END [^-]+ PRIVATE KEY-----)", "[REDACTED_PRIVATE_KEY]"),
+        (r"(?i)(-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----).*?(-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----)", "[REDACTED_PRIVATE_KEY]"),
     ]
 
     result = content
@@ -175,6 +175,9 @@ def build_context(
     repository_files: dict[str, str],
     tree_paths: list[str] | None = None,
 ) -> str:
+    files = [item for item in files if not any(
+        is_sensitive_path(str(item.get(key, ""))) for key in ("filename", "previous_filename")
+    )]
     changed_paths = {
         str(item.get("filename", "")).replace("\\", "/")
         for item in files
@@ -274,8 +277,7 @@ def build_context(
             content = str(content)
 
         limit = min(settings.max_file_chars, max(500, remaining - 300))
-        targeted = _extract_targeted_content(content, limit, hints)
-        safe_content = _sanitize(targeted)
+        safe_content = _extract_targeted_content(_sanitize(content), limit, hints)
         if len(safe_content) > limit:
             safe_content = safe_content[:limit] + "\n[TRUNCATED]"
 
@@ -301,4 +303,4 @@ repository state.
 """.strip()
     )
 
-    return "\n\n".join(parts)[:settings.max_context_chars]
+    return _sanitize("\n\n".join(parts))[:settings.max_context_chars]

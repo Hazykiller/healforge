@@ -39,7 +39,9 @@ def is_safe_repo_path(path: str) -> bool:
     if re.match(r"^[A-Za-z]:", normalized):
         return False
     parts = PurePosixPath(normalized).parts
-    return ".." not in parts and "" not in parts
+    return bool(parts) and ".." not in parts and not any(
+        part.lower() == ".git" for part in parts
+    )
 
 
 def is_sensitive_path(path: str) -> bool:
