@@ -35,7 +35,8 @@ from .verifier import get_verifier, VerificationResult, UnavailableVerifier
 
 
 app = FastAPI(title="HEALFORGE", version="2.0.0")
-app.mount("/static", StaticFiles(directory="static"), name="static")
+STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 SESSIONS: dict[str, dict] = {}
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -180,7 +181,7 @@ def session_or_404(session_id: str) -> dict:
 
 @app.get("/")
 def index():
-    return FileResponse("static/index.html")
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/api/health")
