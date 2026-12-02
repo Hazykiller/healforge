@@ -34,11 +34,12 @@ from .schemas import AnalyzeRequest, InspectRequest, PublishRequest, RepairReque
 from .verifier import get_verifier, VerificationResult, UnavailableVerifier
 
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+STATIC_ROOT = PROJECT_ROOT / "static"
 app = FastAPI(title="HEALFORGE", version="2.0.0")
-app.mount("/static", StaticFiles(directory="static"), name="static")
+app.mount("/static", StaticFiles(directory=STATIC_ROOT), name="static")
 SESSIONS: dict[str, dict] = {}
 logger = logging.getLogger(__name__)
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Lightweight AI status tracking (Directive 10)
 # Tracks availability without calling the model or wasting quota on health checks.
@@ -78,21 +79,27 @@ def record_ai_temporarily_unavailable(message: str | None = None) -> None:
     _AI_STATUS_CACHE["message"] = message or "AI service is temporarily unavailable."
 
 
-def check_ai_quota_status() -> None:
-    """Raise HTTP 429 if the daily quota is known to be currently exhausted without expiring."""
-    if _AI_STATUS_CACHE["status"] == "DAILY_QUOTA_EXHAUSTED":
-        reset_ts = _AI_STATUS_CACHE.get("reset_timestamp")
-        if reset_ts:
-            try:
-                if float(reset_ts) <= time.time():
-                    _AI_STATUS_CACHE["status"] = "AVAILABLE"
-                    return
-            except (ValueError, TypeError):
-                pass
-        elif time.time() - _AI_STATUS_CACHE.get("last_checked_at", 0) > 3600:
-            _AI_STATUS_CACHE["status"] = "AVAILABLE"
-            return
+def _ai_status() -> str:
+    status = _AI_STATUS_CACHE["status"]
+    if status != "DAILY_QUOTA_EXHAUSTED":
+        return status
 
+    try:
+        reset_at = float(_AI_STATUS_CACHE["reset_timestamp"])
+        if not (0 < reset_at < float("inf")):
+            raise ValueError("Invalid quota reset time")
+    except (TypeError, ValueError):
+        reset_at = _AI_STATUS_CACHE["last_checked_at"] + 3600
+
+    if reset_at <= time.time():
+        record_ai_success()
+        return "AVAILABLE"
+    return status
+
+
+def check_ai_quota_status() -> None:
+    """Raise HTTP 429 while the provider's daily quota is exhausted."""
+    if _ai_status() == "DAILY_QUOTA_EXHAUSTED":
         provider = getattr(settings, "ai_provider", "openrouter").capitalize()
         raise HTTPException(
             429,
@@ -180,25 +187,13 @@ def session_or_404(session_id: str) -> dict:
 
 @app.get("/")
 def index():
-    return FileResponse("static/index.html")
+    return FileResponse(STATIC_ROOT / "index.html")
 
 
 @app.get("/api/health")
 def health():
     ai_configured = settings.is_ai_configured
-    ai_status = "NOT_CONFIGURED"
-    if ai_configured:
-        cached_status = _AI_STATUS_CACHE["status"]
-        if cached_status == "DAILY_QUOTA_EXHAUSTED":
-            reset_ts = _AI_STATUS_CACHE.get("reset_timestamp")
-            if reset_ts:
-                try:
-                    if float(reset_ts) <= time.time():
-                        _AI_STATUS_CACHE["status"] = "AVAILABLE"
-                        cached_status = "AVAILABLE"
-                except (ValueError, TypeError):
-                    pass
-        ai_status = cached_status
+    ai_status = _ai_status() if ai_configured else "NOT_CONFIGURED"
 
     return {
         "ok": True,
