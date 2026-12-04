@@ -1,10 +1,19 @@
 const $ = (id) => document.getElementById(id);
 
 let sessionId = null;
+let busy = false;
 let currentStage = "stageInspect";
 let maxRepairAttempts = 2;
 let defaultHealthText = "";
 let defaultHealthColor = "";
+
+function setBusy(value) {
+  busy = value;
+  for (const id of ["prUrl", "inspect", "newRun", "runRecovery"]) {
+    const control = $(id);
+    if (control) control.disabled = value;
+  }
+}
 
 function resetWorkspaceUI(keepUrl = false) {
   sessionId = null;
@@ -21,7 +30,6 @@ function resetWorkspaceUI(keepUrl = false) {
   // Reset Run Recovery button
   const runBtn = $("runRecovery");
   if (runBtn) {
-    runBtn.disabled = false;
     runBtn.textContent = "Run recovery";
   }
 
@@ -144,6 +152,7 @@ function clearError() {
 }
 
 async function inspect() {
+  if (busy) return;
   const input = $("prUrl");
   if (!input) return;
 
@@ -157,7 +166,7 @@ async function inspect() {
   resetWorkspaceUI(true);
 
   const button = $("inspect");
-  button.disabled = true;
+  setBusy(true);
   button.textContent = "Inspecting…";
   currentStage = "stageInspect";
 
@@ -193,7 +202,7 @@ async function inspect() {
       config.style.color = defaultHealthColor;
     }
   } finally {
-    button.disabled = false;
+    setBusy(false);
     button.innerHTML = 'Inspect PR <span>→</span>';
   }
 }
@@ -242,13 +251,14 @@ function renderFile(file) {
 }
 
 async function recover() {
+  if (busy) return;
   if (!sessionId) {
     showError("Inspect a pull request before running recovery.");
     return;
   }
 
   const button = $("runRecovery");
-  button.disabled = true;
+  setBusy(true);
   button.textContent = "Running recovery…";
   clearError();
   hideResultCards();
@@ -334,7 +344,7 @@ async function recover() {
     msg = msg.replace(/key=[A-Za-z0-9_\-\.]+/gi, "key=[REDACTED]");
     showError(msg);
   } finally {
-    button.disabled = false;
+    setBusy(false);
     button.textContent = "Run recovery";
   }
 }
@@ -456,7 +466,7 @@ function hideResultCards() {
 document.addEventListener("DOMContentLoaded", () => {
   $("inspect")?.addEventListener("click", inspect);
   $("newRun")?.addEventListener("click", () => {
-    resetWorkspaceUI(false);
+    if (!busy) resetWorkspaceUI(false);
   });
   $("runRecovery")?.addEventListener("click", recover);
   $("prUrl")?.addEventListener("keydown", (event) => {
