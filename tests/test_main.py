@@ -1,3 +1,9 @@
+from dataclasses import replace
+from pathlib import Path
+import os
+import subprocess
+import sys
+
 from fastapi.testclient import TestClient
 
 import app.main as main
@@ -287,7 +293,37 @@ def test_verify_internal_failure_is_server_error(monkeypatch):
     assert "verification error" in response.json()["detail"].lower()
 
 
+def configured_ai(monkeypatch):
+    monkeypatch.setattr(
+        main, "settings",
+        replace(main.settings, ai_provider="gemini", gemini_api_key="test-key"),
+    )
+    monkeypatch.setattr(main, "_AI_STATUS_CACHE", dict(main._AI_STATUS_CACHE))
+    main.record_ai_success()
+
+
+def test_web_entrypoint_serves_assets_from_another_directory(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    program = """
+from fastapi.testclient import TestClient
+from api.index import app
+
+client = TestClient(app)
+homepage = client.get("/")
+assert homepage.status_code == 200
+assert "HEALFORGE" in homepage.text
+asset = client.get("/static/app.js")
+assert asset.status_code == 200
+assert "runRecovery" in asset.text
+"""
+    subprocess.run(
+        [sys.executable, "-c", program], cwd=tmp_path, check=True,
+        env={**os.environ, "PYTHONPATH": str(repo)},
+    )
+
+
 def test_health_reports_ai_status_without_calling_model(monkeypatch):
+    configured_ai(monkeypatch)
     client = TestClient(main.app)
     main.record_ai_success()
     res = client.get("/api/health")
@@ -298,6 +334,7 @@ def test_health_reports_ai_status_without_calling_model(monkeypatch):
 
 
 def test_analyze_handles_quota_exhausted_error(monkeypatch):
+    configured_ai(monkeypatch)
     import time
     from app.ai import AIQuotaExhaustedError
 
@@ -331,3 +368,30 @@ def test_analyze_handles_quota_exhausted_error(monkeypatch):
     # Reset cache back to available for subsequent test isolation
     main.record_ai_success()
 
+
+
+def test_health_clears_expired_quota_status(monkeypatch):
+    configured_ai(monkeypatch)
+    now = 1_800_000_000
+    monkeypatch.setattr(main.time, "time", lambda: now)
+    main.record_ai_quota_exhausted(reset_ts=str(now - 1), hint="old hint")
+
+    result = TestClient(main.app).get("/api/health").json()
+
+    assert result["ai_status"] == "AVAILABLE"
+    assert result["ai_reset_timestamp"] is None
+    assert result["ai_remedy_hint"] is None
+    assert result["ai_status_message"] is None
+
+
+def test_analysis_retries_after_unparseable_quota_reset_expires(monkeypatch):
+    configured_ai(monkeypatch)
+    now = 1_800_000_000
+    monkeypatch.setattr(main.time, "time", lambda: now)
+    main.record_ai_quota_exhausted(reset_ts="unknown")
+    client = TestClient(main.app)
+    assert client.get("/api/health").json()["ai_status"] == "DAILY_QUOTA_EXHAUSTED"
+
+    monkeypatch.setattr(main.time, "time", lambda: now + 3601)
+    main.check_ai_quota_status()
+    assert client.get("/api/health").json()["ai_status"] == "AVAILABLE"

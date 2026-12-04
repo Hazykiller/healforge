@@ -81,6 +81,7 @@ pip install -r requirements.txt
 python -m pytest -q
 python -m compileall -q app
 node --check static/app.js
+node --test tests/test_browser_workflow.cjs
 ```
 
 6. Start:
@@ -114,7 +115,7 @@ Only verified patches can be published.
 
 ## Testing
 
-The repository includes unit and API-contract tests for:
+The repository includes unit, API-contract and mocked browser-script tests for:
 
 - AI failover
 - empty model responses
